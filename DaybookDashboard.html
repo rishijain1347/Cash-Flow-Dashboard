@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fintech Pro Analytics Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        dark: '#0f172a',
+                        card: '#1e293b',
+                        primary: '#6366f1',
+                        success: '#10b981',
+                        danger: '#ef4444',
+                        warning: '#f59e0b'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .gradient-text { background: linear-gradient(to right, #818cf8, #c084fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #1e293b; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        .heatmap-cell { width: 30px; height: 30px; border-radius: 4px; margin: 2px; }
+        #loader { display: none; }
+        #dashboard { display: none; }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden">
+
+    <div id="upload-screen" class="absolute inset-0 flex items-center justify-center bg-dark z-50">
+        <div class="glass-panel p-10 rounded-2xl shadow-2xl max-w-lg w-full text-center">
+            <div class="mb-6">
+                <i class="fas fa-chart-pie text-6xl text-primary mb-4"></i>
+                <h1 class="text-3xl font-bold gradient-text">Fintech Analytics Engine</h1>
+                <p class="text-gray-400 mt-2">Upload your ledger/voucher dump to generate insights.</p>
+                <p class="text-xs text-gray-500 mt-1">Expected columns: Date | Particulars | Voucher Type | Voucher No | Debit | Credit</p>
+            </div>
+            <label class="block w-full cursor-pointer bg-slate-800 border-2 border-dashed border-primary hover:border-indigo-400 p-10 rounded-xl transition-colors">
+                <i class="fas fa-cloud-upload-alt text-4xl text-gray-400 mb-3"></i>
+                <span class="block text-gray-300 font-medium">Drag & Drop Excel File or Click to Browse</span>
+                <input type="file" id="file-upload" class="hidden" accept=".xlsx, .xls, .csv">
+            </label>
+        </div>
+    </div>
+
+    <div id="loading-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-dark z-50 hidden">
+        <div class="animate-spin rounded-full h-24 w-24 border-t-4 border-b-4 border-primary mb-6"></div>
+        <h2 class="text-2xl font-semibold text-white animate-pulse">Processing Millions of Data Points...</h2>
+        <p id="loading-text" class="text-gray-400 mt-2">Parsing Excel structure...</p>
+    </div>
+
+    <aside id="sidebar" class="w-64 glass-panel h-full border-r border-slate-700 flex flex-col hidden z-40 relative">
+        <div class="p-6 border-b border-slate-700">
+            <h2 class="text-xl font-bold gradient-text"><i class="fas fa-bolt mr-2"></i>Nexus UI</h2>
+        </div>
+        <nav class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2">
+            <a href="#kpi-section" class="block px-4 py-2 rounded-lg bg-primary/20 text-indigo-300 font-medium"><i class="fas fa-tachometer-alt w-6"></i> Overview</a>
+            <a href="#cashflow-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-chart-line w-6"></i> Cash Flow</a>
+            <a href="#parties-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-users w-6"></i> Party Analysis</a>
+            <a href="#vouchers-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-file-invoice-dollar w-6"></i> Vouchers</a>
+            <a href="#advanced-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-microchip w-6"></i> Insights Engine</a>
+            <a href="#heatmap-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-th w-6"></i> Heatmap</a>
+            <a href="#tables-section" class="block px-4 py-2 rounded-lg hover:bg-slate-800 text-gray-300 transition"><i class="fas fa-table w-6"></i> Data Tables</a>
+        </nav>
+        <div class="p-4 border-t border-slate-700 text-xs text-gray-500">
+            System Operational • v2.4.0
+        </div>
+    </aside>
+
+    <main id="main-content" class="flex-1 h-full overflow-y-auto custom-scrollbar bg-dark hidden relative">
+        <header class="sticky top-0 z-30 glass-panel px-8 py-4 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold">Financial Intelligence Center</h1>
+                <p class="text-sm text-gray-400">Processed <span id="row-count" class="font-bold text-white">0</span> transactions.</p>
+            </div>
+            <button onclick="location.reload()" class="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 rounded-lg transition text-sm font-medium border border-slate-600">
+                <i class="fas fa-redo mr-2"></i>New Upload
+            </button>
+        </header>
+
+        <div class="p-8 space-y-10">
+            
+            <section id="kpi-section">
+                <h3 class="text-lg font-semibold text-gray-300 mb-4 border-b border-slate-700 pb-2">Core Metrics</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div class="glass-panel p-6 rounded-xl border-t-4 border-success">
+                        <p class="text-gray-400 text-sm font-medium mb-1">Total Inflow (Credit)</p>
+                        <h2 id="kpi-inflow" class="text-3xl font-bold text-white">₹0</h2>
+                        <p class="text-success text-xs mt-2"><i class="fas fa-arrow-up mr-1"></i> Aggregate Credits</p>
+                    </div>
+                    <div class="glass-panel p-6 rounded-xl border-t-4 border-danger">
+                        <p class="text-gray-400 text-sm font-medium mb-1">Total Outflow (Debit)</p>
+                        <h2 id="kpi-outflow" class="text-3xl font-bold text-white">₹0</h2>
+                        <p class="text-danger text-xs mt-2"><i class="fas fa-arrow-down mr-1"></i> Aggregate Debits</p>
+                    </div>
+                    <div class="glass-panel p-6 rounded-xl border-t-4 border-primary">
+                        <p class="text-gray-400 text-sm font-medium mb-1">Net Position</p>
+                        <h2 id="kpi-net" class="text-3xl font-bold text-white">₹0</h2>
+                        <p id="kpi-net-sub" class="text-primary text-xs mt-2">Overall Liquidity Delta</p>
+                    </div>
+                    <div class="glass-panel p-6 rounded-xl border-t-4 border-warning">
+                        <p class="text-gray-400 text-sm font-medium mb-1">Transaction Vol.</p>
+                        <h2 id="kpi-count" class="text-3xl font-bold text-white">0</h2>
+                        <p class="text-warning text-xs mt-2"><i class="fas fa-exchange-alt mr-1"></i> Valid Entries</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="advanced-section" class="bg-gradient-to-br from-indigo-900/40 to-purple-900/40 p-6 rounded-2xl border border-indigo-500/30">
+                <h3 class="text-lg font-semibold text-white mb-4 flex items-center"><i class="fas fa-brain text-indigo-400 mr-2"></i> AI-Generated Insights</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="insights-container">
+                    </div>
+            </section>
+
+            <section id="cashflow-section" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="glass-panel p-6 rounded-xl col-span-2">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Daily Net Cash Flow</h3>
+                    <div class="h-72"><canvas id="chart-daily-net"></canvas></div>
+                </div>
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Debit vs Credit Allocation</h3>
+                    <div class="h-72"><canvas id="chart-debit-credit"></canvas></div>
+                </div>
+            </section>
+
+            <section id="parties-section" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Top 10 Debit Parties (Outflow)</h3>
+                    <div class="h-80"><canvas id="chart-top-debits"></canvas></div>
+                </div>
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Top 10 Credit Parties (Inflow)</h3>
+                    <div class="h-80"><canvas id="chart-top-credits"></canvas></div>
+                </div>
+            </section>
+
+            <section id="vouchers-section" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Voucher Type Distribution</h3>
+                    <div class="h-64"><canvas id="chart-voucher-dist"></canvas></div>
+                </div>
+                <div class="glass-panel p-6 rounded-xl col-span-2">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Monthly Inflow vs Outflow</h3>
+                    <div class="h-64"><canvas id="chart-monthly-inout"></canvas></div>
+                </div>
+            </section>
+
+            <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Cumulative Cash Flow</h3>
+                    <div class="h-72"><canvas id="chart-cumulative"></canvas></div>
+                </div>
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Transaction Volume by Day</h3>
+                    <div class="h-72"><canvas id="chart-tx-count"></canvas></div>
+                </div>
+            </section>
+
+            <section id="heatmap-section" class="glass-panel p-6 rounded-xl overflow-x-auto">
+                <h3 class="text-md font-semibold text-gray-300 mb-4">Activity Heatmap (Weekday vs Month)</h3>
+                <div id="heatmap-container" class="flex flex-col gap-1 min-w-max">
+                    </div>
+                <div class="flex items-center text-xs text-gray-400 mt-4 space-x-2">
+                    <span>Low Activity</span>
+                    <div class="w-4 h-4 rounded bg-slate-800"></div>
+                    <div class="w-4 h-4 rounded bg-indigo-900"></div>
+                    <div class="w-4 h-4 rounded bg-indigo-700"></div>
+                    <div class="w-4 h-4 rounded bg-indigo-500"></div>
+                    <div class="w-4 h-4 rounded bg-indigo-400"></div>
+                    <span>High Activity</span>
+                </div>
+            </section>
+
+            <section id="tables-section" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Top 5 Largest Single Transactions</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left text-gray-300">
+                            <thead class="text-xs uppercase bg-slate-800 text-gray-400">
+                                <tr>
+                                    <th class="px-4 py-3 rounded-tl-lg">Date</th>
+                                    <th class="px-4 py-3">Party</th>
+                                    <th class="px-4 py-3 text-right">Type</th>
+                                    <th class="px-4 py-3 text-right rounded-tr-lg">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-largest-tx" class="divide-y divide-slate-700">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div class="glass-panel p-6 rounded-xl">
+                    <h3 class="text-md font-semibold text-gray-300 mb-4">Dormant Accounts (Single Low Activity)</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left text-gray-300">
+                            <thead class="text-xs uppercase bg-slate-800 text-gray-400">
+                                <tr>
+                                    <th class="px-4 py-3 rounded-tl-lg">Party</th>
+                                    <th class="px-4 py-3 text-right">Tx Count</th>
+                                    <th class="px-4 py-3 text-right rounded-tr-lg">Total Vol</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-dormant" class="divide-y divide-slate-700">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-panel p-6 rounded-xl mb-10 text-sm text-gray-400">
+                <h3 class="text-md font-semibold text-gray-300 mb-2 border-b border-slate-700 pb-2">System Diagnostics</h3>
+                <ul class="list-disc pl-5 space-y-1 mt-3" id="diagnostic-log">
+                    </ul>
+            </section>
+
+        </div>
+    </main>
+
+    <script>
+        // --- GLOBAL CONFIG & STATE ---
+        Chart.defaults.color = '#94a3b8';
+        Chart.defaults.font.family = 'Inter, sans-serif';
+        Chart.defaults.scale.grid.color = 'rgba(255, 255, 255, 0.05)';
+
+        let chartInstances = {};
+        const FORMATTER = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+
+        // --- DOM ELEMENTS ---
+        const uploadScreen = document.getElementById('upload-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        const sidebar = document.getElementById('sidebar');
+        const mainContent = document.getElementById('main-content');
+        const fileInput = document.getElementById('file-upload');
+        const loadingText = document.getElementById('loading-text');
+
+        // --- EVENT LISTENERS ---
+        fileInput.addEventListener('change', handleFile);
+        uploadScreen.addEventListener('dragover', (e) => { e.preventDefault(); uploadScreen.classList.add('bg-slate-800'); });
+        uploadScreen.addEventListener('dragleave', () => { uploadScreen.classList.remove('bg-slate-800'); });
+        uploadScreen.addEventListener('drop', (e) => { 
+            e.preventDefault(); 
+            uploadScreen.classList.remove('bg-slate-800');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFile({ target: fileInput });
+            }
+        });
+
+        // --- FILE PROCESSING ---
+        function handleFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            uploadScreen.classList.add('hidden');
+            loadingScreen.classList.remove('hidden');
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                setTimeout(() => { // UI thread breathe
+                    try {
+                        const data = new Uint8Array(evt.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        processData(workbook);
+                    } catch (error) {
+                        alert('Error parsing file: ' + error.message);
+                        location.reload();
+                    }
+                }, 100);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function parseExcelDate(val) {
+            if (!val) return null;
+            if (typeof val === 'number') {
+                return new Date((val - (25567 + 2)) * 86400 * 1000);
+            }
+            if (typeof val === 'string') {
+                const parts = val.split(/[-/]/);
+                if (parts.length === 3) {
+                    // Try DD-MM-YYYY
+                    if(parts[0].length <= 2 && parts[2].length === 4) {
+                        return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+                    }
+                }
+                const d = new Date(val);
+                if (!isNaN(d.getTime())) return d;
+            }
+            return null;
+        }
+
+        function cleanAmount(val) {
+            if (!val) return 0;
+            if (typeof val === 'number') return val;
+            const str = String(val).replace(/[^\d.-]/g, '');
+            const num = parseFloat(str);
+            return isNaN(num) ? 0 : num;
+        }
+
+        function processData(workbook) {
+            loadingText.innerText = "Extracting target structures...";
+            const sheetName = workbook.SheetNames[0];
+            const sheet = workbook.Sheets[sheetName];
+            const rawJson = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+            // Detect Header Row
+            let headerIdx = -1;
+            let colMap = { date: -1, particulars: -1, vtype: -1, vno: -1, debit: -1, credit: -1 };
+
+            for (let i = 0; i < rawJson.length; i++) {
+                const row = rawJson[i];
+                if (!row || !row.length) continue;
+                
+                const lowerRow = row.map(c => String(c).trim().toLowerCase());
+                
+                if (lowerRow.includes('date')) {
+                    headerIdx = i;
+                    for (let j = 0; j < lowerRow.length; j++) {
+                        const val = lowerRow[j];
+                        if (val.includes('date')) colMap.date = j;
+                        else if (val.includes('particular')) colMap.particulars = j;
+                        else if (val.includes('type')) colMap.vtype = j;
+                        else if (val.includes('no')) colMap.vno = j;
+                        else if (val.includes('debit')) colMap.debit = j;
+                        else if (val.includes('credit')) colMap.credit = j;
+                    }
+                    break;
+                }
+            }
+
+            if (headerIdx === -1 || colMap.date === -1) {
+                alert("Could not detect standard ledger format. Make sure the 'Date' column exists.");
+                location.reload();
+                return;
+            }
+
+            loadingText.innerText = "Normalizing datasets...";
+            
+            const processedRows = [];
+            for (let i = headerIdx + 1; i < rawJson.length; i++) {
+                const row = rawJson[i];
+                if (!row || !row.length) continue;
+
+                const dateVal = colMap.date !== -1 ? row[colMap.date] : null;
+                const parsedDate = parseExcelDate(dateVal);
+                if (!parsedDate) continue; // Skip invalid dates
+
+                const debit = colMap.debit !== -1 ? cleanAmount(row[colMap.debit]) : 0;
+                const credit = colMap.credit !== -1 ? cleanAmount(row[colMap.credit]) : 0;
+                
+                if (debit === 0 && credit === 0) continue; // Skip zero rows
+
+                processedRows.push({
+                    date: parsedDate,
+                    dateStr: parsedDate.toISOString().split('T')[0],
+                    monthStr: `${parsedDate.getFullYear()}-${String(parsedDate.getMonth()+1).padStart(2, '0')}`,
+                    dayOfWeek: parsedDate.getDay(),
+                    particulars: colMap.particulars !== -1 ? String(row[colMap.particulars] || 'Unknown').trim() : 'Unknown',
+                    vtype: colMap.vtype !== -1 ? String(row[colMap.vtype] || 'Unknown').trim() : 'Unknown',
+                    debit: debit,
+                    credit: credit,
+                    amount: Math.max(debit, credit),
+                    type: debit > 0 ? 'DR' : 'CR'
+                });
+            }
+
+            if (processedRows.length === 0) {
+                alert("No valid data rows found after parsing.");
+                location.reload();
+                return;
+            }
+
+            // Sort chronological
+            processedRows.sort((a, b) => a.date - b.date);
+            
+            loadingText.innerText = "Executing aggregation engines...";
+            generateAnalytics(processedRows);
+        }
+
+        // --- ANALYTICS ENGINE ---
+        function generateAnalytics(data) {
+            const aggr = {
+                totalDebit: 0,
+                totalCredit: 0,
+                daily: {},
+                monthly: {},
+                parties: {},
+                vouchers: {},
+                transactions: data,
+                weekdayActivity: { 0:0, 1:0, 2:0, 3:0, 4:0, 5:0, 6:0 }
+            };
+
+            data.forEach(tx => {
+                aggr.totalDebit += tx.debit;
+                aggr.totalCredit += tx.credit;
+
+                // Daily
+                if (!aggr.daily[tx.dateStr]) aggr.daily[tx.dateStr] = { debit: 0, credit: 0, count: 0 };
+                aggr.daily[tx.dateStr].debit += tx.debit;
+                aggr.daily[tx.dateStr].credit += tx.credit;
+                aggr.daily[tx.dateStr].count += 1;
+
+                // Monthly
+                if (!aggr.monthly[tx.monthStr]) aggr.monthly[tx.monthStr] = { debit: 0, credit: 0, net: 0 };
+                aggr.monthly[tx.monthStr].debit += tx.debit;
+                aggr.monthly[tx.monthStr].credit += tx.credit;
+                aggr.monthly[tx.monthStr].net += (tx.credit - tx.debit);
+
+                // Parties
+                if (!aggr.parties[tx.particulars]) aggr.parties[tx.particulars] = { debit: 0, credit: 0, count: 0 };
+                aggr.parties[tx.particulars].debit += tx.debit;
+                aggr.parties[tx.particulars].credit += tx.credit;
+                aggr.parties[tx.particulars].count += 1;
+
+                // Vouchers
+                if (!aggr.vouchers[tx.vtype]) aggr.vouchers[tx.vtype] = { count: 0, amount: 0 };
+                aggr.vouchers[tx.vtype].count += 1;
+                aggr.vouchers[tx.vtype].amount += tx.amount;
+
+                // Weekday
+                aggr.weekdayActivity[tx.dayOfWeek] += 1;
+            });
+
+            loadingText.innerText = "Rendering UI Components...";
+            setTimeout(() => renderDashboard(aggr), 300);
+        }
+
+        function createChart(ctxId, type, data, options) {
+            const ctx = document.getElementById(ctxId).getContext('2d');
+            if (chartInstances[ctxId]) chartInstances[ctxId].destroy();
+            chartInstances[ctxId] = new Chart(ctx, { type, data, options });
+        }
+
+        // --- DASHBOARD RENDERER ---
+        function renderDashboard(aggr) {
+            loadingScreen.classList.add('hidden');
+            sidebar.classList.remove('hidden');
+            mainContent.classList.remove('hidden');
+
+            document.getElementById('row-count').innerText = aggr.transactions.length.toLocaleString();
+
+            // 1. KPIs
+            document.getElementById('kpi-inflow').innerText = FORMATTER.format(aggr.totalCredit);
+            document.getElementById('kpi-outflow').innerText = FORMATTER.format(aggr.totalDebit);
+            const net = aggr.totalCredit - aggr.totalDebit;
+            const netEl = document.getElementById('kpi-net');
+            netEl.innerText = FORMATTER.format(Math.abs(net));
+            if (net < 0) { netEl.classList.add('text-danger'); netEl.innerText = '-' + netEl.innerText; }
+            else { netEl.classList.add('text-success'); }
+            document.getElementById('kpi-count').innerText = aggr.transactions.length.toLocaleString();
+
+            // Prepare sorted arrays
+            const dailyKeys = Object.keys(aggr.daily).sort();
+            const monthlyKeys = Object.keys(aggr.monthly).sort();
+            const partyEntries = Object.entries(aggr.parties);
+
+            // 2. Chart: Daily Net
+            const dailyNetData = dailyKeys.map(k => aggr.daily[k].credit - aggr.daily[k].debit);
+            createChart('chart-daily-net', 'line', {
+                labels: dailyKeys,
+                datasets: [{
+                    label: 'Net Daily Cash Flow',
+                    data: dailyNetData,
+                    borderColor: '#6366f1',
+                    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                    tension: 0.3,
+                    fill: true
+                }]
+            }, { maintainAspectRatio: false, plugins: { legend: { display: false } } });
+
+            // 3. Chart: Debit vs Credit Overall
+            createChart('chart-debit-credit', 'doughnut', {
+                labels: ['Total Debit (Out)', 'Total Credit (In)'],
+                datasets: [{
+                    data: [aggr.totalDebit, aggr.totalCredit],
+                    backgroundColor: ['#ef4444', '#10b981'],
+                    borderWidth: 0
+                }]
+            }, { maintainAspectRatio: false, cutout: '75%' });
+
+            // 4 & 5. Chart: Top Parties
+            const topDebits = [...partyEntries].sort((a, b) => b[1].debit - a[1].debit).slice(0, 10);
+            createChart('chart-top-debits', 'bar', {
+                labels: topDebits.map(x => x[0].substring(0,20)),
+                datasets: [{
+                    label: 'Debit Amount',
+                    data: topDebits.map(x => x[1].debit),
+                    backgroundColor: '#ef4444',
+                    borderRadius: 4
+                }]
+            }, { indexAxis: 'y', maintainAspectRatio: false });
+
+            const topCredits = [...partyEntries].sort((a, b) => b[1].credit - a[1].credit).slice(0, 10);
+            createChart('chart-top-credits', 'bar', {
+                labels: topCredits.map(x => x[0].substring(0,20)),
+                datasets: [{
+                    label: 'Credit Amount',
+                    data: topCredits.map(x => x[1].credit),
+                    backgroundColor: '#10b981',
+                    borderRadius: 4
+                }]
+            }, { indexAxis: 'y', maintainAspectRatio: false });
+
+            // 6. Chart: Voucher Dist
+            const vEntries = Object.entries(aggr.vouchers).sort((a,b)=>b[1].count - a[1].count).slice(0,6);
+            createChart('chart-voucher-dist', 'pie', {
+                labels: vEntries.map(x=>x[0]),
+                datasets: [{
+                    data: vEntries.map(x=>x[1].count),
+                    backgroundColor: ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b', '#10b981'],
+                    borderWidth: 0
+                }]
+            }, { maintainAspectRatio: false });
+
+            // 7. Chart: Monthly In/Out
+            createChart('chart-monthly-inout', 'bar', {
+                labels: monthlyKeys,
+                datasets: [
+                    { label: 'Inflow', data: monthlyKeys.map(k => aggr.monthly[k].credit), backgroundColor: '#10b981', borderRadius: 4 },
+                    { label: 'Outflow', data: monthlyKeys.map(k => aggr.monthly[k].debit), backgroundColor: '#ef4444', borderRadius: 4 }
+                ]
+            }, { maintainAspectRatio: false });
+
+            // 8. Cumulative Cashflow
+            let runningTotal = 0;
+            const cumData = dailyKeys.map(k => {
+                runningTotal += (aggr.daily[k].credit - aggr.daily[k].debit);
+                return runningTotal;
+            });
+            createChart('chart-cumulative', 'line', {
+                labels: dailyKeys,
+                datasets: [{
+                    label: 'Cumulative Net',
+                    data: cumData,
+                    borderColor: '#8b5cf6',
+                    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                    fill: true,
+                    tension: 0.4
+                }]
+            }, { maintainAspectRatio: false });
+
+            // 9. Transaction Count by Day
+            createChart('chart-tx-count', 'bar', {
+                labels: dailyKeys,
+                datasets: [{
+                    label: 'Volume',
+                    data: dailyKeys.map(k => aggr.daily[k].count),
+                    backgroundColor: '#3b82f6',
+                    borderRadius: 4
+                }]
+            }, { maintainAspectRatio: false });
+
+            // 10. Heatmap Generation
+            buildHeatmap(aggr.monthly);
+
+            // Insights Engine
+            buildInsights(aggr, partyEntries, monthlyKeys);
+
+            // Tables
+            buildTables(aggr.transactions, partyEntries);
+
+            // Diagnostics
+            document.getElementById('diagnostic-log').innerHTML = `
+                <li>Parsed Rows: ${aggr.transactions.length}</li>
+                <li>Unique Parties: ${partyEntries.length}</li>
+                <li>Active Days: ${dailyKeys.length}</li>
+                <li>Data Span: ${dailyKeys[0]} to ${dailyKeys[dailyKeys.length-1]}</li>
+            `;
+        }
+
+        function buildHeatmap(monthlyData) {
+            const container = document.getElementById('heatmap-container');
+            container.innerHTML = '';
+            const months = Object.keys(monthlyData).sort();
+            if(months.length === 0) return;
+
+            const maxNet = Math.max(...months.map(m => Math.abs(monthlyData[m].net)));
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex items-end space-x-2 mt-2';
+            
+            months.forEach(m => {
+                const col = document.createElement('div');
+                col.className = 'flex flex-col items-center space-y-1';
+                
+                const val = monthlyData[m].net;
+                const intensity = maxNet === 0 ? 0 : Math.abs(val) / maxNet;
+                
+                // 5 blocks per month proxy
+                for(let i=0; i<5; i++) {
+                    const block = document.createElement('div');
+                    block.className = 'heatmap-cell';
+                    if (intensity > (i*0.2)) {
+                        block.style.backgroundColor = val > 0 ? `rgba(16, 185, 129, ${intensity})` : `rgba(239, 68, 68, ${intensity})`;
+                    } else {
+                        block.style.backgroundColor = '#1e293b';
+                    }
+                    col.appendChild(block);
+                }
+                
+                const label = document.createElement('span');
+                label.className = 'text-xs text-gray-500 mt-1 origin-bottom -rotate-45 transform mt-4';
+                label.innerText = m;
+                col.appendChild(label);
+                
+                wrapper.appendChild(col);
+            });
+            container.appendChild(wrapper);
+        }
+
+        function buildInsights(aggr, partyEntries, monthlyKeys) {
+            const container = document.getElementById('insights-container');
+            container.innerHTML = '';
+
+            // Insight 1: Largest Concentration
+            const maxParty = partyEntries.reduce((max, p) => (p[1].debit + p[1].credit) > (max[1].debit + max[1].credit) ? p : max, partyEntries[0]);
+            const concPercent = ((maxParty[1].debit + maxParty[1].credit) / (aggr.totalDebit + aggr.totalCredit) * 100).toFixed(1);
+            
+            // Insight 2: Best Month
+            const bestMonth = monthlyKeys.reduce((max, m) => aggr.monthly[m].net > aggr.monthly[max].net ? m : max, monthlyKeys[0]);
+            
+            // Insight 3: Volatility Proxy (Max drawdown day)
+            let maxDrop = 0;
+            let dropDay = null;
+            Object.keys(aggr.daily).forEach(d => {
+                const net = aggr.daily[d].credit - aggr.daily[d].debit;
+                if(net < maxDrop) { maxDrop = net; dropDay = d; }
+            });
+
+            const cards = [
+                { title: 'Concentration Risk', icon: 'fa-crosshairs', color: 'text-rose-400', 
+                  desc: `<span class="text-white font-bold">${maxParty[0].substring(0,15)}</span> accounts for ${concPercent}% of total volume.` },
+                { title: 'Peak Performance', icon: 'fa-trophy', color: 'text-amber-400', 
+                  desc: `<span class="text-white font-bold">${bestMonth}</span> generated the highest net positive cash flow.` },
+                { title: 'Liquidity Stress', icon: 'fa-exclamation-triangle', color: 'text-red-400', 
+                  desc: `Largest single-day net outflow was <span class="text-white font-bold">${FORMATTER.format(Math.abs(maxDrop))}</span> on ${dropDay}.` }
+            ];
+
+            cards.forEach(c => {
+                container.innerHTML += `
+                    <div class="bg-slate-800/50 p-4 rounded-xl border border-slate-600">
+                        <div class="flex items-center mb-2">
+                            <i class="fas ${c.icon} ${c.color} mr-2"></i>
+                            <h4 class="text-sm font-semibold text-gray-200">${c.title}</h4>
+                        </div>
+                        <p class="text-sm text-gray-400">${c.desc}</p>
+                    </div>
+                `;
+            });
+        }
+
+        function buildTables(transactions, partyEntries) {
+            // Largest TX
+            const sortedTx = [...transactions].sort((a, b) => b.amount - a.amount).slice(0, 5);
+            const txBody = document.getElementById('table-largest-tx');
+            txBody.innerHTML = sortedTx.map(tx => `
+                <tr class="hover:bg-slate-800/50 transition">
+                    <td class="px-4 py-3">${tx.dateStr}</td>
+                    <td class="px-4 py-3 font-medium text-white">${tx.particulars.substring(0,25)}</td>
+                    <td class="px-4 py-3 text-right"><span class="px-2 py-1 text-xs rounded ${tx.type==='DR'?'bg-red-900/50 text-red-400':'bg-green-900/50 text-green-400'}">${tx.type}</span></td>
+                    <td class="px-4 py-3 text-right font-bold">${FORMATTER.format(tx.amount)}</td>
+                </tr>
+            `).join('');
+
+            // Dormant / Low Activity
+            const dormant = partyEntries.filter(p => p[1].count === 1).sort((a,b)=> (b[1].debit+b[1].credit) - (a[1].debit+a[1].credit)).slice(0, 5);
+            const dormBody = document.getElementById('table-dormant');
+            dormBody.innerHTML = dormant.map(p => `
+                <tr class="hover:bg-slate-800/50 transition">
+                    <td class="px-4 py-3 text-white">${p[0].substring(0,30)}</td>
+                    <td class="px-4 py-3 text-right">${p[1].count}</td>
+                    <td class="px-4 py-3 text-right text-gray-400">${FORMATTER.format(p[1].debit + p[1].credit)}</td>
+                </tr>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
